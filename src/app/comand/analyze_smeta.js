@@ -1,4 +1,4 @@
-// analyze_smeta.js
+// /app/comand/analyze_smeta.js
 
 export function analyzeAndAggregate(allDogovory) {
   const aggregatedData = {};
@@ -28,7 +28,6 @@ export function analyzeAndAggregate(allDogovory) {
             total_kol: 0,
             total_revenue: 0,
             total_cost: 0,
-            // ИЗМЕНЕНИЕ 1: Используем Map для хранения пар ID-Номер договора
             dogovorInfo: new Map(),
           };
         }
@@ -61,7 +60,6 @@ export function analyzeAndAggregate(allDogovory) {
               total_kol: 0,
               total_revenue: 0,
               total_cost: 0,
-              // ИЗМЕНЕНИЕ 1: Используем Map для хранения пар ID-Номер договора
               dogovorInfo: new Map(),
             };
           }
@@ -88,20 +86,22 @@ export function analyzeAndAggregate(allDogovory) {
     const profit = item.total_revenue - item.total_cost;
     const frequency = item.dogovorInfo.size;
 
-    // ИЗМЕНЕНИЕ 2: Новая логика для отображения номеров договоров
     let dogovorNumbersDisplay;
     if (frequency <= 2) {
-      // Если договоров 1 или 2, показываем их номера
       dogovorNumbersDisplay = Array.from(item.dogovorInfo.values()).join(", ");
     } else {
-      // Если договоров 3 или больше, ставим заглушку
       dogovorNumbersDisplay = ">2";
     }
 
     return {
-      ...item,
+      name: item.name,
+      ed: item.ed,
+      type: item.type,
+      total_kol: item.total_kol,
       frequency: frequency,
-      dogovorNumbersDisplay: dogovorNumbersDisplay, // Добавляем новое поле для вывода
+      dogovorNumbersDisplay: dogovorNumbersDisplay,
+      total_revenue: item.total_revenue,
+      total_cost: item.total_cost,
       profit: profit,
       avg_price: item.total_kol > 0 ? item.total_revenue / item.total_kol : 0,
       profit_margin:
@@ -113,39 +113,6 @@ export function analyzeAndAggregate(allDogovory) {
     (a, b) => b.profit - a.profit || a.name.localeCompare(b.name),
   );
 
-  // ИЗМЕНЕНИЕ 3: Возвращаем столбец "Номера договоров" в заголовок
-  let csvContent =
-    [
-      "Наименование",
-      "Ед. изм.",
-      "Тип",
-      "Общее количество",
-      "Частота (в скольких договорах)",
-      "Номера договоров",
-      "Общая Выручка",
-      "Общая Себестоимость",
-      "Общая Прибыль",
-      "Средняя Цена",
-      "Рентабельность (%)",
-    ].join(";") + "\n";
-
-  finalArray.forEach((item) => {
-    const row = [
-      `"${item.name}"`,
-      `"${item.ed}"`,
-      `"${item.type}"`,
-      item.total_kol.toFixed(2).replace(".", ","),
-      item.frequency,
-      // ИЗМЕНЕНИЕ 4: Выводим новое поле с условным отображением
-      `"${item.dogovorNumbersDisplay}"`,
-      item.total_revenue.toFixed(2).replace(".", ","),
-      item.total_cost.toFixed(2).replace(".", ","),
-      item.profit.toFixed(2).replace(".", ","),
-      item.avg_price.toFixed(2).replace(".", ","),
-      item.profit_margin.toFixed(2).replace(".", ","),
-    ].join(";");
-    csvContent += row + "\n";
-  });
-
-  return csvContent;
+  // Возвращаем готовый массив объектов
+  return finalArray;
 }
