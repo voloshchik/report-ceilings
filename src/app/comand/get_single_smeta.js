@@ -7,15 +7,15 @@ import fs from "fs";
 
 // --- НАСТРОЙКА ---
 const firebaseConfig = {
-  apiKey: "AIzaSyCf4ZT8Zcwl4BcYIhhO7CXIcXQzScgTKhM",
-  authDomain: "smartdrawall.firebaseapp.com",
-  projectId: "smartdrawall",
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
 };
 
-const email = "alfainstfoto@gmail.com";
-const password = "Alfastyle1"; // <-- ВАШ ПАРОЛЬ
+const email = process.env.FIREBASE_CLIENT_EMAIL;
+const password = process.env.FIREBASE_CLIENT_PASSWORD;
 
-const companyId = "Of2CN68e0KUuIbJYKxIhjTmwqx33";
+const companyId = process.env.COMPANY_ID;
 const dogovorCollectionName = "dogovor";
 
 // --- ОСНОВНАЯ ЛОГИКА ---
