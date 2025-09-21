@@ -12,27 +12,29 @@ const googleSheetUrl = sheetId
 export default function Home() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
+  const [successInfo, setSuccessInfo] = useState({
+    message: "",
+    destination: "",
+  }); // Изменено
 
   const handleUpdateReport = async () => {
     setLoading(true);
     setError("");
-    setSuccessMessage(""); // Сбрасываем сообщение об успехе при новом запуске
+    setSuccessInfo({ message: "", destination: "" });
 
     try {
-      // Убедитесь, что URL совпадает с вашим API-роутом
       const response = await fetch("/api/generate-report");
 
+      const result = await response.json();
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.details || "Не удалось обновить отчет");
+        throw new Error(result.details || "Не удалось обновить отчет");
       }
 
-      // Теперь мы ожидаем JSON-ответ, а не файл
-      const result = await response.json();
-      setSuccessMessage(
-        result.message || "Отчет в Google Таблицах успешно обновлен!",
-      );
+      // Сохраняем оба сообщения
+      setSuccessInfo({
+        message: result.message,
+        destination: result.destination,
+      });
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -63,9 +65,12 @@ export default function Home() {
         {error && <p className="text-red-500 mt-4">Ошибка: {error}</p>}
 
         {/* Блок для вывода сообщения об успехе и ссылки на таблицу */}
-        {successMessage && (
-          <div className="mt-4 p-4 bg-green-100 border border-green-400 text-green-700 rounded-lg">
-            <p className="font-semibold">{successMessage}</p>
+        {successInfo.message && (
+          <div className="mt-4 p-4 bg-green-100 border border-green-400 text-green-700 rounded-lg text-left">
+            <p className="font-semibold">{successInfo.message}</p>
+            {successInfo.destination && (
+              <p className="mt-1">{successInfo.destination}</p>
+            )}
             {sheetId && (
               <a
                 href={googleSheetUrl}
