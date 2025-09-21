@@ -1,21 +1,29 @@
-// /app/comand/analyze_smeta.js - ИСПРАВЛЕННАЯ ВЕРСИЯ
+// /app/comand/analyze_smeta.js (Production-Ready)
 
+/**
+ * Анализирует и агрегирует данные из договоров и их смет.
+ * Функция фильтрует сметы по флагу 'rashet', группирует одинаковые
+ * номенклатурные позиции, рассчитывает финансовые показатели и
+ * возвращает отсортированный массив данных, готовый для записи в Google Sheets.
+ *
+ * @param {Array<Object>} allDogovory - Массив объектов договоров, полученных из Firebase.
+ * @returns {Array<Array<string|number>>} - Массив массивов, где каждый внутренний массив представляет строку отчета.
+ */
 export function analyzeAndAggregate(allDogovory) {
-  const aggregatedData = {};
+  // Защитная проверка на случай, если на вход не пришел массив
+  if (!allDogovory || !Array.isArray(allDogovory)) {
+    return [];
+  }
 
-  console.log(`[DEBUG] Начинаю обработку ${allDogovory.length} договоров...`);
+  const aggregatedData = {};
 
   for (const dogovor of allDogovory) {
     if (!dogovor.smeta_details || dogovor.smeta_details.length === 0) {
-      console.log(`[DEBUG] Договор ${dogovor.id} не содержит smeta_details`);
       continue;
     }
 
     for (const smetaItem of dogovor.smeta_details) {
-      console.log(
-        `[DEBUG] Обрабатываю смету с rashet = ${smetaItem.rashet} (тип: ${typeof smetaItem.rashet})`,
-      );
-
+      // Ключевой фильтр: обрабатываем только включенные в расчет сметы
       if (!smetaItem.rashet) {
         continue;
       }
@@ -48,8 +56,6 @@ export function analyzeAndAggregate(allDogovory) {
           dogovor.id,
           dogovor.dogNew || `ID:${dogovor.id}`,
         );
-
-        console.log(`[DEBUG] Добавлено полотно: ${name}, количество: ${kol}`);
       }
 
       // 2. Обрабатываем "ДОПОЛНИТЕЛЬНЫЕ РАБОТЫ"
@@ -82,37 +88,23 @@ export function analyzeAndAggregate(allDogovory) {
             dogovor.id,
             dogovor.dogNew || `ID:${dogovor.id}`,
           );
-
-          console.log(
-            `[DEBUG] Добавлена номенклатура: ${name}, количество: ${kol}`,
-          );
         }
       }
     }
   }
 
-  console.log(
-    `[DEBUG] Обработка завершена. Найдено ${Object.keys(aggregatedData).length} уникальных позиций.`,
-  );
-
-  // КРИТИЧЕСКОЕ ИЗМЕНЕНИЕ: Возвращаем массив массивов вместо объектов
+  // Преобразуем агрегированные данные в массив массивов для записи в таблицу
   const finalArray = Object.values(aggregatedData).map((item) => {
     const profit = item.total_revenue - item.total_cost;
     const frequency = item.dogovorInfo.size;
-
-    let dogovorNumbersDisplay;
-    if (frequency <= 2) {
-      dogovorNumbersDisplay = Array.from(item.dogovorInfo.values()).join(", ");
-    } else {
-      dogovorNumbersDisplay = ">2";
-    }
-
+    const dogovorNumbersDisplay =
+      frequency <= 2 ? Array.from(item.dogovorInfo.values()).join(", ") : ">2";
     const avgPrice =
       item.total_kol > 0 ? item.total_revenue / item.total_kol : 0;
     const profitMargin =
       item.total_revenue > 0 ? (profit / item.total_revenue) * 100 : 0;
 
-    // Возвращаем МАССИВ значений в точном соответствии с заголовками
+    // Возвращаем массив значений в строгом соответствии с порядком заголовков в route.js
     return [
       item.name, // "Наименование"
       item.ed, // "Ед. изм."
@@ -128,17 +120,10 @@ export function analyzeAndAggregate(allDogovory) {
     ];
   });
 
-  // Сортируем по прибыли (индекс 8 в массиве)
-  finalArray.sort((a, b) => b[8] - a[8] || a[0].localeCompare(b[0]));
-
-  console.log(
-    `[DEBUG] После анализа, массив для отправки в Google содержит ${finalArray.length} строк.`,
+  // Сортируем итоговый массив по столбцу "Общая Прибыль" (индекс 8)
+  finalArray.sort(
+    (a, b) => b[8] - a[8] || String(a[0]).localeCompare(String(b[0])),
   );
-
-  // Логируем первые несколько строк для проверки
-  if (finalArray.length > 0) {
-    console.log(`[DEBUG] Первая строка данных:`, finalArray[0]);
-  }
 
   return finalArray;
 }
