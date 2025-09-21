@@ -1,20 +1,27 @@
-// analyze_smeta.js
+// /app/comand/analyze_smeta.js - ИСПРАВЛЕННАЯ ВЕРСИЯ
 
 export function analyzeAndAggregate(allDogovory) {
   const aggregatedData = {};
 
-  console.log(`Начинаю обработку ${allDogovory.length} договоров...`);
+  console.log(`[DEBUG] Начинаю обработку ${allDogovory.length} договоров...`);
 
   for (const dogovor of allDogovory) {
-    if (!dogovor.smeta_details || dogovor.smeta_details.length === 0) continue;
+    if (!dogovor.smeta_details || dogovor.smeta_details.length === 0) {
+      console.log(`[DEBUG] Договор ${dogovor.id} не содержит smeta_details`);
+      continue;
+    }
 
     for (const smetaItem of dogovor.smeta_details) {
+      console.log(
+        `[DEBUG] Обрабатываю смету с rashet = ${smetaItem.rashet} (тип: ${typeof smetaItem.rashet})`,
+      );
+
       if (!smetaItem.rashet) {
         continue;
       }
 
       // 1. Обрабатываем "ПОЛОТНА"
-      if (smetaItem.todoPolotno && smetaItem.s > 0) {
+      if (smetaItem.todoPolotno && parseFloat(smetaItem.s || 0) > 0) {
         const polotno = smetaItem.todoPolotno;
         const name = polotno.name.trim();
         const ed = polotno.ed || "м²";
@@ -28,7 +35,6 @@ export function analyzeAndAggregate(allDogovory) {
             total_kol: 0,
             total_revenue: 0,
             total_cost: 0,
-            // ИЗМЕНЕНИЕ 1: Используем Map для хранения пар ID-Номер договора
             dogovorInfo: new Map(),
           };
         }
@@ -42,6 +48,8 @@ export function analyzeAndAggregate(allDogovory) {
           dogovor.id,
           dogovor.dogNew || `ID:${dogovor.id}`,
         );
+
+        console.log(`[DEBUG] Добавлено полотно: ${name}, количество: ${kol}`);
       }
 
       // 2. Обрабатываем "ДОПОЛНИТЕЛЬНЫЕ РАБОТЫ"
@@ -61,7 +69,6 @@ export function analyzeAndAggregate(allDogovory) {
               total_kol: 0,
               total_revenue: 0,
               total_cost: 0,
-              // ИЗМЕНЕНИЕ 1: Используем Map для хранения пар ID-Номер договора
               dogovorInfo: new Map(),
             };
           }
@@ -75,77 +82,63 @@ export function analyzeAndAggregate(allDogovory) {
             dogovor.id,
             dogovor.dogNew || `ID:${dogovor.id}`,
           );
+
+          console.log(
+            `[DEBUG] Добавлена номенклатура: ${name}, количество: ${kol}`,
+          );
         }
       }
     }
   }
 
   console.log(
-    `Обработка завершена. Найдено ${Object.keys(aggregatedData).length} уникальных позиций.`,
+    `[DEBUG] Обработка завершена. Найдено ${Object.keys(aggregatedData).length} уникальных позиций.`,
   );
 
+  // КРИТИЧЕСКОЕ ИЗМЕНЕНИЕ: Возвращаем массив массивов вместо объектов
   const finalArray = Object.values(aggregatedData).map((item) => {
     const profit = item.total_revenue - item.total_cost;
     const frequency = item.dogovorInfo.size;
 
-    // ИЗМЕНЕНИЕ 2: Новая логика для отображения номеров договоров
     let dogovorNumbersDisplay;
     if (frequency <= 2) {
-      // Если договоров 1 или 2, показываем их номера
       dogovorNumbersDisplay = Array.from(item.dogovorInfo.values()).join(", ");
     } else {
-      // Если договоров 3 или больше, ставим заглушку
       dogovorNumbersDisplay = ">2";
     }
 
-    return {
-      ...item,
-      frequency: frequency,
-      dogovorNumbersDisplay: dogovorNumbersDisplay, // Добавляем новое поле для вывода
-      profit: profit,
-      avg_price: item.total_kol > 0 ? item.total_revenue / item.total_kol : 0,
-      profit_margin:
-        item.total_revenue > 0 ? (profit / item.total_revenue) * 100 : 0,
-    };
+    const avgPrice =
+      item.total_kol > 0 ? item.total_revenue / item.total_kol : 0;
+    const profitMargin =
+      item.total_revenue > 0 ? (profit / item.total_revenue) * 100 : 0;
+
+    // Возвращаем МАССИВ значений в точном соответствии с заголовками
+    return [
+      item.name, // "Наименование"
+      item.ed, // "Ед. изм."
+      item.type, // "Тип"
+      Number(item.total_kol.toFixed(3)), // "Общее количество"
+      frequency, // "Частота (в скольких договорах)"
+      dogovorNumbersDisplay, // "Номера договоров"
+      Number(item.total_revenue.toFixed(2)), // "Общая Выручка"
+      Number(item.total_cost.toFixed(2)), // "Общая Себестоимость"
+      Number(profit.toFixed(2)), // "Общая Прибыль"
+      Number(avgPrice.toFixed(2)), // "Средняя Цена"
+      Number(profitMargin.toFixed(2)), // "Рентабельность (%)"
+    ];
   });
 
-  finalArray.sort(
-    (a, b) => b.profit - a.profit || a.name.localeCompare(b.name),
+  // Сортируем по прибыли (индекс 8 в массиве)
+  finalArray.sort((a, b) => b[8] - a[8] || a[0].localeCompare(b[0]));
+
+  console.log(
+    `[DEBUG] После анализа, массив для отправки в Google содержит ${finalArray.length} строк.`,
   );
 
-  // ИЗМЕНЕНИЕ 3: Возвращаем столбец "Номера договоров" в заголовок
-  let csvContent =
-    [
-      "Наименование",
-      "Ед. изм.",
-      "Тип",
-      "Общее количество",
-      "Частота (в скольких договорах)",
-      "Номера договоров",
-      "Общая Выручка",
-      "Общая Себестоимость",
-      "Общая Прибыль",
-      "Средняя Цена",
-      "Рентабельность (%)",
-    ].join(";") + "\n";
+  // Логируем первые несколько строк для проверки
+  if (finalArray.length > 0) {
+    console.log(`[DEBUG] Первая строка данных:`, finalArray[0]);
+  }
 
-  finalArray.forEach((item) => {
-    const row = [
-      `"${item.name}"`,
-      `"${item.ed}"`,
-      `"${item.type}"`,
-      item.total_kol.toFixed(2).replace(".", ","),
-      item.frequency,
-      // ИЗМЕНЕНИЕ 4: Выводим новое поле с условным отображением
-      `"${item.dogovorNumbersDisplay}"`,
-      item.total_revenue.toFixed(2).replace(".", ","),
-      item.total_cost.toFixed(2).replace(".", ","),
-      item.profit.toFixed(2).replace(".", ","),
-      item.avg_price.toFixed(2).replace(".", ","),
-      item.profit_margin.toFixed(2).replace(".", ","),
-    ].join(";");
-    csvContent += row + "\n";
-  });
-
-  return csvContent;
+  return finalArray;
 }

@@ -1,104 +1,135 @@
-// get_dogovory_with_real_smeta_v3_FINAL_ATTEMPT.js
+// /app/api/generate-report/route.js (ФИНАЛЬНАЯ ВЕРСИЯ - РАБОТА С FIREBASE)
 
-import { initializeApp } from "firebase/app";
-import { getFirestore, collection, getDocs } from "firebase/firestore";
-import { getAuth, signInWithEmailAndPassword } from "firebase/auth";
-import fs from "fs";
+import { NextResponse } from "next/server";
+// --- ИЗМЕНЕНИЕ 1: Возвращаем импорт для работы с Firebase ---
+import { fetchDogovoryWithSmeta } from "@/app/comand/get_single_smeta";
+import { analyzeAndAggregate } from "@/app/comand/analyze_smeta";
+import { GoogleSpreadsheet } from "google-spreadsheet";
+import { JWT } from "google-auth-library";
 
-// --- НАСТРОЙКА ---
-const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-};
+// --- ИЗМЕНЕНИЕ 2: Удаляем функцию для работы с локальным файлом ---
+// Функция fetchDogovoryFromFile() больше не нужна.
 
-const email = process.env.FIREBASE_CLIENT_EMAIL;
-const password = process.env.FIREBASE_CLIENT_PASSWORD;
+async function sendDataToGoogleSheet(data) {
+  if (
+    !process.env.GOOGLE_SHEET_ID ||
+    !process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL ||
+    !process.env.GOOGLE_PRIVATE_KEY
+  ) {
+    throw new Error("Отсутствуют учетные данные Google в файле .env.local.");
+  }
 
-const companyId = process.env.COMPANY_ID;
-const dogovorCollectionName = "dogovor";
+  const serviceAccountAuth = new JWT({
+    email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
+    key: process.env.GOOGLE_PRIVATE_KEY.replace(/\\n/g, "\n"),
+    scopes: ["https://www.googleapis.com/auth/spreadsheets"],
+  });
 
-// --- ОСНОВНАЯ ЛОГИКА ---
+  const doc = new GoogleSpreadsheet(
+    process.env.GOOGLE_SHEET_ID,
+    serviceAccountAuth,
+  );
+  await doc.loadInfo();
 
-export async function fetchDogovoryWithSmeta() {
-  try {
-    const app = initializeApp(firebaseConfig);
-    const auth = getAuth(app);
-    const db = getFirestore(app);
+  // Логика переименования документа
+  const today = new Date();
+  const formattedDate = today.toISOString().slice(0, 10);
+  const newTitle = `report-cealings (${formattedDate})`;
+  if (doc.title !== newTitle) {
+    await doc.updateProperties({ title: newTitle });
+    console.log(`[INFO] Название документа обновлено на: "${newTitle}"`);
+  }
 
-    console.log("Попытка входа в систему...");
-    await signInWithEmailAndPassword(auth, email, password);
-    console.log("✅ Успешный вход.");
+  const sheet = doc.sheetsByIndex[0];
+  console.log(`[INFO] Обновляю таблицу "${newTitle}", лист "${sheet.title}"`);
 
-    console.log(
-      `\nШаг 1: Загрузка всех договоров из "${dogovorCollectionName}"...`,
-    );
-    const dogovorRef = collection(
-      db,
-      "company",
-      companyId,
-      dogovorCollectionName,
-    );
-    const dogovorSnapshot = await getDocs(dogovorRef);
+  // Очищаем лист
+  await sheet.clear();
 
-    const allDogovoryWithSmeta = [];
-    let foundCount = 0;
-    let notFoundCount = 0;
+  // Определяем заголовки
+  const headers = [
+    "Наименование",
+    "Ед. изм.",
+    "Тип",
+    "Общее количество",
+    "Частота (в скольких договорах)",
+    "Номера договоров",
+    "Общая Выручка",
+    "Общая Себестоимость",
+    "Общая Прибыль",
+    "Средняя Цена",
+    "Рентабельность (%)",
+  ];
 
-    for (const dogovorDoc of dogovorSnapshot.docs) {
-      const dogovorData = { id: dogovorDoc.id, ...dogovorDoc.data() };
-      const dogovorId = dogovorDoc.id;
+  // Собираем все строки в один массив для записи
+  const rowsToWrite = [
+    headers,
+    ...data, // Разворачиваем массив данных, который уже является массивом массивов
+  ];
 
-      if (dogovorData.tip !== "dogovor") continue;
+  // Загружаем ячейки для записи
+  const lastColumn = String.fromCharCode(65 + headers.length - 1);
+  const requiredRange = `A1:${lastColumn}${rowsToWrite.length}`;
+  await sheet.loadCells(requiredRange);
 
-      console.log(
-        `\n--- Обработка договора "${dogovorData.dogNew || "б/н"}" (ID: ${dogovorId}) ---`,
-      );
-
-      // --- НОВАЯ ЛОГИКА: ИЩЕМ СМЕТУ В \`company/ceilings/{id}/ceiling\` ---
-      console.log(`🔍 Поиск сметы в 'ceilings/${dogovorId}/ceiling'...`);
-
-      const smetaRef = collection(
-        db,
-        "company",
-        companyId,
-        "ceilings", // <-- Имя коллекции с объектами
-        dogovorId, // <-- ID объекта, совпадающий с ID договора
-        "ceiling", // <-- Имя подколлекции с потолками/сметой
-      );
-      const smetaSnapshot = await getDocs(smetaRef);
-
-      const smetaItems = [];
-      smetaSnapshot.forEach((doc) => {
-        smetaItems.push({ id: doc.id, ...doc.data() });
-      });
-
-      if (smetaItems.length === 0) {
-        console.log(`- ❌ Смета в этом расположении не найдена или пуста.`);
-        notFoundCount++;
-        continue;
+  // Заполняем ячейки данными и форматированием
+  for (let rowIndex = 0; rowIndex < rowsToWrite.length; rowIndex++) {
+    const rowData = rowsToWrite[rowIndex];
+    for (let colIndex = 0; colIndex < rowData.length; colIndex++) {
+      const cell = sheet.getCell(rowIndex, colIndex);
+      cell.value = rowData[colIndex];
+      // Делаем жирной только первую строку (заголовки)
+      if (rowIndex === 0) {
+        cell.textFormat = { bold: true };
       }
-
-      console.log(
-        `- ✅✅ УСПЕШНО: Найдено ${smetaItems.length} позиций в смете (потолков).`,
-      );
-      const fullDogovor = {
-        ...dogovorData,
-        smeta_details: smetaItems,
-      };
-      allDogovoryWithSmeta.push(fullDogovor);
-      foundCount++;
     }
+  }
 
-    console.log(
-      `\n🎉 Готово! Обработано ${dogovorSnapshot.size} договоров. Найдено ${foundCount} договоров с реальными сметами. Не найдено/пусто для ${notFoundCount}.`,
+  // Сохраняем все изменения одним запросом
+  await sheet.saveUpdatedCells();
+
+  // "Замораживаем" первую строку
+  await sheet.updateProperties({ gridProperties: { frozenRowCount: 1 } });
+
+  console.log(
+    `[SUCCESS] Таблица обновлена. Добавлено строк данных: ${data.length}`,
+  );
+  return { docTitle: newTitle, sheetTitle: sheet.title };
+}
+
+export async function GET() {
+  try {
+    console.log(`[INFO] === НАЧАЛО ОБРАБОТКИ ОТЧЕТА ИЗ FIREBASE ===`);
+
+    // --- ИЗМЕНЕНИЕ 3: Вызываем функцию для получения данных из Firebase ---
+    const dogovoryData = await fetchDogovoryWithSmeta();
+
+    const analyzedData = analyzeAndAggregate(dogovoryData);
+    const { docTitle, sheetTitle } = await sendDataToGoogleSheet(analyzedData);
+
+    const message =
+      analyzedData.length > 0
+        ? `Отчет успешно обновлен из Firebase! Добавлено ${analyzedData.length} позиций.`
+        : "Отчет обновлен, но в базе данных не найдено договоров для включения в смету.";
+
+    console.log(`[INFO] === КОНЕЦ ОБРАБОТКИ ОТЧЕТА ===`);
+
+    return new NextResponse(
+      JSON.stringify({
+        success: true,
+        message: message,
+        destination: `Данные записаны в таблицу "${docTitle}", на лист "${sheetTitle}".`,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
     );
-
-    // Возвращаем данные вместо записи в файл
-    return allDogovoryWithSmeta;
   } catch (error) {
-    console.error("❌ Произошла критическая ошибка:", error.message);
-    if (error.code) console.error("Код ошибки Firebase:", error.code);
-    throw error; // Пробрасываем ошибку для обработки в API
+    console.error("[ERROR] API Error:", error);
+    return new NextResponse(
+      JSON.stringify({
+        error: "Failed to generate or send report",
+        details: error.message,
+      }),
+      { status: 500, headers: { "Content-Type": "application/json" } },
+    );
   }
 }
