@@ -1,9 +1,4 @@
-// generate_summary_report_v5_FINAL.js
-
-import fs from "fs";
-
-// --- НАСТРОЙКА ---
-const outputFileCsv = "../reports/svodnaya_smeta_report_FINAL.csv"; // Имя итогового файла
+// analyze_smeta.js
 
 export function analyzeAndAggregate(allDogovory) {
   const aggregatedData = {};
@@ -14,7 +9,6 @@ export function analyzeAndAggregate(allDogovory) {
     if (!dogovor.smeta_details || dogovor.smeta_details.length === 0) continue;
 
     for (const smetaItem of dogovor.smeta_details) {
-      // Пропускаем обработку помещения, если оно не включено в расчет
       if (!smetaItem.rashet) {
         continue;
       }
@@ -34,7 +28,8 @@ export function analyzeAndAggregate(allDogovory) {
             total_kol: 0,
             total_revenue: 0,
             total_cost: 0,
-            dogovorIds: new Set(), // Используем Set для подсчета уникальных договоров
+            // ИЗМЕНЕНИЕ 1: Используем Map для хранения пар ID-Номер договора
+            dogovorInfo: new Map(),
           };
         }
         const kol = parseFloat(smetaItem.s || 0);
@@ -43,7 +38,10 @@ export function analyzeAndAggregate(allDogovory) {
           kol * parseFloat(polotno.cena?.[0] || 0);
         aggregatedData[uniqueKey].total_cost +=
           kol * parseFloat(polotno.seb?.[0] || 0);
-        aggregatedData[uniqueKey].dogovorIds.add(dogovor.id);
+        aggregatedData[uniqueKey].dogovorInfo.set(
+          dogovor.id,
+          dogovor.dogNew || `ID:${dogovor.id}`,
+        );
       }
 
       // 2. Обрабатываем "ДОПОЛНИТЕЛЬНЫЕ РАБОТЫ"
@@ -63,7 +61,8 @@ export function analyzeAndAggregate(allDogovory) {
               total_kol: 0,
               total_revenue: 0,
               total_cost: 0,
-              dogovorIds: new Set(),
+              // ИЗМЕНЕНИЕ 1: Используем Map для хранения пар ID-Номер договора
+              dogovorInfo: new Map(),
             };
           }
           const kol = parseFloat(item.col || 0);
@@ -72,7 +71,10 @@ export function analyzeAndAggregate(allDogovory) {
             kol * parseFloat(item.cena || 0);
           aggregatedData[uniqueKey].total_cost +=
             kol * parseFloat(item.seb || 0);
-          aggregatedData[uniqueKey].dogovorIds.add(dogovor.id);
+          aggregatedData[uniqueKey].dogovorInfo.set(
+            dogovor.id,
+            dogovor.dogNew || `ID:${dogovor.id}`,
+          );
         }
       }
     }
@@ -84,9 +86,22 @@ export function analyzeAndAggregate(allDogovory) {
 
   const finalArray = Object.values(aggregatedData).map((item) => {
     const profit = item.total_revenue - item.total_cost;
+    const frequency = item.dogovorInfo.size;
+
+    // ИЗМЕНЕНИЕ 2: Новая логика для отображения номеров договоров
+    let dogovorNumbersDisplay;
+    if (frequency <= 2) {
+      // Если договоров 1 или 2, показываем их номера
+      dogovorNumbersDisplay = Array.from(item.dogovorInfo.values()).join(", ");
+    } else {
+      // Если договоров 3 или больше, ставим заглушку
+      dogovorNumbersDisplay = ">2";
+    }
+
     return {
       ...item,
-      frequency: item.dogovorIds.size,
+      frequency: frequency,
+      dogovorNumbersDisplay: dogovorNumbersDisplay, // Добавляем новое поле для вывода
       profit: profit,
       avg_price: item.total_kol > 0 ? item.total_revenue / item.total_kol : 0,
       profit_margin:
@@ -98,6 +113,7 @@ export function analyzeAndAggregate(allDogovory) {
     (a, b) => b.profit - a.profit || a.name.localeCompare(b.name),
   );
 
+  // ИЗМЕНЕНИЕ 3: Возвращаем столбец "Номера договоров" в заголовок
   let csvContent =
     [
       "Наименование",
@@ -105,6 +121,7 @@ export function analyzeAndAggregate(allDogovory) {
       "Тип",
       "Общее количество",
       "Частота (в скольких договорах)",
+      "Номера договоров",
       "Общая Выручка",
       "Общая Себестоимость",
       "Общая Прибыль",
@@ -119,6 +136,8 @@ export function analyzeAndAggregate(allDogovory) {
       `"${item.type}"`,
       item.total_kol.toFixed(2).replace(".", ","),
       item.frequency,
+      // ИЗМЕНЕНИЕ 4: Выводим новое поле с условным отображением
+      `"${item.dogovorNumbersDisplay}"`,
       item.total_revenue.toFixed(2).replace(".", ","),
       item.total_cost.toFixed(2).replace(".", ","),
       item.profit.toFixed(2).replace(".", ","),
@@ -128,9 +147,5 @@ export function analyzeAndAggregate(allDogovory) {
     csvContent += row + "\n";
   });
 
-  // fs.writeFileSync(outputFileCsv, "\uFEFF" + csvContent, "utf-8");
-  // console.log(
-  // 	`🎉 Готово! Финальный сводный отчет сохранен в файл: ${outputFileCsv}`,
-  // );
   return csvContent;
 }
